@@ -77,6 +77,10 @@ export const loginStyles = StyleSheet.create({
     color: "#9A3412",
     fontSize: 13,
   },
+  loginKeySuccess: {
+    color: "#166534",
+    fontSize: 13,
+  },
   loginKeyActions: {
     flexDirection: "row",
     flexWrap: "wrap",

@@ -5,6 +5,7 @@
 // Lan dau moi tai khoan phai dang nhap 1 lan; sau do app nho phien (token) de doi tuc thi.
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
+import { defaultApiBaseUrl, getApiBaseUrl } from "./config";
 import { CurrentUser } from "./types";
 
 const SAVED_ACCOUNTS_KEY = "landsoft_saved_accounts";
@@ -19,9 +20,16 @@ export type SavedAccount = {
   savedAt: string;
 };
 
-export async function loadSavedAccounts(): Promise<SavedAccount[]> {
+function getSavedAccountsKey(): string {
+  const endpoint = getApiBaseUrl();
+  return endpoint === defaultApiBaseUrl
+    ? SAVED_ACCOUNTS_KEY
+    : `${SAVED_ACCOUNTS_KEY}:${encodeURIComponent(endpoint)}`;
+}
+
+async function readAccounts(key: string): Promise<SavedAccount[]> {
   try {
-    const raw = await AsyncStorage.getItem(SAVED_ACCOUNTS_KEY);
+    const raw = await AsyncStorage.getItem(key);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     return Array.isArray(parsed) ? parsed.filter((a) => a && typeof a.username === "string") : [];
@@ -30,8 +38,12 @@ export async function loadSavedAccounts(): Promise<SavedAccount[]> {
   }
 }
 
-async function writeAccounts(accounts: SavedAccount[]): Promise<void> {
-  await AsyncStorage.setItem(SAVED_ACCOUNTS_KEY, JSON.stringify(accounts));
+export function loadSavedAccounts(): Promise<SavedAccount[]> {
+  return readAccounts(getSavedAccountsKey());
+}
+
+async function writeAccounts(key: string, accounts: SavedAccount[]): Promise<void> {
+  await AsyncStorage.setItem(key, JSON.stringify(accounts));
 }
 
 /** Them hoac cap nhat 1 tai khoan sau khi dang nhap thanh cong. */
@@ -43,7 +55,8 @@ export async function rememberAccount(
   const username = (user.landsoft_username ?? user.username ?? "").trim();
   if (!username) return loadSavedAccounts();
 
-  const accounts = await loadSavedAccounts();
+  const key = getSavedAccountsKey();
+  const accounts = await readAccounts(key);
   const existing = accounts.find((a) => sameUser(a.username, username));
   const entry: SavedAccount = {
     username,
@@ -55,17 +68,18 @@ export async function rememberAccount(
     savedAt: new Date().toISOString(),
   };
   const next = [entry, ...accounts.filter((a) => !sameUser(a.username, username))];
-  await writeAccounts(next);
+  await writeAccounts(key, next);
   return next;
 }
 
 /** Cap nhat token moi cho tai khoan (sau khi tu dang nhap lai). */
 export async function updateAccountToken(username: string, token: string): Promise<SavedAccount[]> {
-  const accounts = await loadSavedAccounts();
+  const key = getSavedAccountsKey();
+  const accounts = await readAccounts(key);
   const next = accounts.map((a) =>
     sameUser(a.username, username) ? { ...a, token, savedAt: new Date().toISOString() } : a
   );
-  await writeAccounts(next);
+  await writeAccounts(key, next);
   return next;
 }
 
@@ -77,8 +91,9 @@ export async function updateAccountToken(username: string, token: string): Promi
 export async function seedAccounts(
   configs: { username: string; password: string; label: string }[]
 ): Promise<SavedAccount[]> {
-  if (configs.length === 0) return loadSavedAccounts();
-  const accounts = await loadSavedAccounts();
+  const key = getSavedAccountsKey();
+  const accounts = await readAccounts(key);
+  if (key !== SAVED_ACCOUNTS_KEY || configs.length === 0) return accounts;
   let changed = false;
 
   for (const cfg of configs) {
@@ -92,21 +107,21 @@ export async function seedAccounts(
         savedAt: new Date().toISOString(),
       });
       changed = true;
-    } else if (existing.password !== cfg.password) {
-      // Mat khau trong cau hinh moi hon -> cap nhat
+    } else if (!existing.password) {
       existing.password = cfg.password;
       changed = true;
     }
   }
 
-  if (changed) await writeAccounts(accounts);
+  if (changed) await writeAccounts(key, accounts);
   return accounts;
 }
 
 export async function forgetAccount(username: string): Promise<SavedAccount[]> {
-  const accounts = await loadSavedAccounts();
+  const key = getSavedAccountsKey();
+  const accounts = await readAccounts(key);
   const next = accounts.filter((a) => !sameUser(a.username, username));
-  await writeAccounts(next);
+  await writeAccounts(key, next);
   return next;
 }
 

@@ -19,17 +19,18 @@ jest.mock("../components/shared", () => ({
 }));
 jest.mock("../styles", () => ({ styles: {} }));
 
-const recoveryLabel = "Mã key đăng nhập";
+const recoveryLabel = "Mã kết nối";
 const action = (tree, label) =>
   tree.root.findAll(
     (item) => item.props.accessibilityLabel === label && typeof item.props.onPress === "function"
   )[0];
 
-test("opens recovery after connection failure and uses a pasted key only when submitted", async () => {
+test("opens recovery after connection failure and uses a pasted connection code without submitting a login", async () => {
   jest.useRealTimers();
   const oldActEnvironment = global.IS_REACT_ACT_ENVIRONMENT;
   global.IS_REACT_ACT_ENVIRONMENT = true;
   const onLogin = jest.fn().mockResolvedValue(undefined);
+  const onConnect = jest.fn().mockResolvedValue("Đã kết nối");
   const props = {
     apiBaseUrlValue: "",
     showApiSettings: false,
@@ -37,6 +38,7 @@ test("opens recovery after connection failure and uses a pasted key only when su
     onChangeApiBaseUrl: jest.fn(),
     onUseEmulatorApiBaseUrl: jest.fn(),
     onLogin,
+    onConnect,
   };
   let tree;
   try {
@@ -51,16 +53,15 @@ test("opens recovery after connection failure and uses a pasted key only when su
     const keyField = () => tree.root.findAllByProps({ accessibilityLabel: recoveryLabel })[0];
     expect(keyField().props.secureTextEntry).toBe(true);
 
-    Clipboard.getStringAsync.mockResolvedValue(" test-login-key\n");
+    Clipboard.getStringAsync.mockResolvedValue(" https://homeapp.example.com/api/v1\n");
     await act(async () => action(tree, "Dán mã").props.onPress());
-    expect(keyField().props.value).toBe("test-login-key");
+    expect(keyField().props.value).toBe("https://homeapp.example.com/api/v1");
     expect(onLogin).not.toHaveBeenCalled();
 
-    const username = tree.root.findAllByProps({ placeholder: "Nhập username" })[0];
-    act(() => username.props.onChangeText(" SKL-demo "));
-    await act(async () => action(tree, "Đăng nhập bằng mã").props.onPress());
-    expect(onLogin).toHaveBeenCalledTimes(1);
-    expect(onLogin).toHaveBeenCalledWith({ username: "SKL-demo", password: "test-login-key" });
+    expect(onConnect).not.toHaveBeenCalled();
+    await act(async () => action(tree, "Kiểm tra và kết nối").props.onPress());
+    expect(onConnect).toHaveBeenCalledWith("https://homeapp.example.com/api/v1");
+    expect(onLogin).not.toHaveBeenCalled();
   } finally {
     if (tree) act(() => tree.unmount());
     global.IS_REACT_ACT_ENVIRONMENT = oldActEnvironment;

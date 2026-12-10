@@ -16,6 +16,7 @@ export function LoginScreen({
   onChangeApiBaseUrl,
   onUseEmulatorApiBaseUrl,
   onLogin,
+  onConnect,
   onCancel,
 }: {
   apiBaseUrlValue: string;
@@ -25,13 +26,16 @@ export function LoginScreen({
   onChangeApiBaseUrl: (value: string) => void;
   onUseEmulatorApiBaseUrl: () => void;
   onLogin: (payload: LoginPayload) => Promise<void>;
+  onConnect?: (code: string) => Promise<string>;
   /** Co gia tri khi dang THEM tai khoan (van con tai khoan dang dung) */
   onCancel?: () => void;
 }) {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [showKey, setShowKey] = useState(connectionFailed);
-  const [loginKey, setLoginKey] = useState("");
+  const [connectionKey, setConnectionKey] = useState("");
+  const [checking, setChecking] = useState(false);
+  const [keySuccess, setKeySuccess] = useState("");
   const [keyError, setKeyError] = useState("");
 
   useEffect(() => {
@@ -39,7 +43,8 @@ export function LoginScreen({
   }, [connectionFailed]);
 
   const updateKey = (value: string) => {
-    setLoginKey(value);
+    setConnectionKey(value);
+    setKeySuccess("");
     setKeyError("");
   };
 
@@ -53,13 +58,23 @@ export function LoginScreen({
     }
   };
 
-  const loginWithKey = async () => {
-    if (!username.trim() || !loginKey.trim()) {
-      setKeyError("Anh nhập tên đăng nhập và dán mã key trước nhé.");
+  const useConnectionKey = async () => {
+    if (!onConnect || checking) return;
+    if (!connectionKey.trim()) {
+      setKeyError("Anh dán mã kết nối do kỹ thuật cấp nhé.");
       return;
     }
+    setKeySuccess("");
     setKeyError("");
-    await onLogin({ username: username.trim(), password: loginKey.trim() });
+    setChecking(true);
+    try {
+      setKeySuccess(await onConnect(connectionKey));
+      setConnectionKey("");
+    } catch (error) {
+      setKeyError(error instanceof Error ? error.message : "Chưa kiểm tra được mã kết nối.");
+    } finally {
+      setChecking(false);
+    }
   };
 
   return (
@@ -108,44 +123,47 @@ export function LoginScreen({
               secureTextEntry
               value={password}
               onChangeText={setPassword}
+              editable={!loading && !checking}
               placeholder="Nhập mật khẩu"
             />
           </Field>
           <Pressable
-            style={[styles.primaryButton, loading && styles.buttonDisabled]}
-            disabled={loading}
+            style={[styles.primaryButton, (loading || checking) && styles.buttonDisabled]}
+            disabled={loading || checking}
             onPress={() => onLogin({ username: username.trim(), password })}
           >
             <Text style={styles.primaryButtonText}>{loading ? "Đang đăng nhập..." : "Đăng nhập"}</Text>
           </Pressable>
-          <Pressable
-            style={styles.loginRecoveryToggle}
-            accessibilityRole="button"
-            accessibilityState={{ expanded: showKey }}
-            onPress={() => setShowKey((visible) => !visible)}
-          >
-            <Feather name="key" size={16} color="#17305D" />
-            <Text style={styles.loginRecoveryTitle}>Không kết nối được? Nhập mã key</Text>
-            <Feather name={showKey ? "chevron-up" : "chevron-down"} size={17} color="#17305D" />
-          </Pressable>
-          {showKey ? (
+          {onConnect ? (
+            <Pressable
+              style={styles.loginRecoveryToggle}
+              accessibilityRole="button"
+              accessibilityState={{ expanded: showKey }}
+              onPress={() => setShowKey((visible) => !visible)}
+            >
+              <Feather name="key" size={16} color="#17305D" />
+              <Text style={styles.loginRecoveryTitle}>Không kết nối được? Nhập mã kết nối</Text>
+              <Feather name={showKey ? "chevron-up" : "chevron-down"} size={17} color="#17305D" />
+            </Pressable>
+          ) : null}
+          {onConnect && showKey ? (
             <View style={styles.loginKeyPanel}>
               {connectionFailed ? (
                 <Text style={styles.loginKeyHint} accessibilityLiveRegion="polite">
-                  Máy chủ chưa phản hồi. Anh có thể dán mã đăng nhập và thử lại.
+                  Máy chủ chưa phản hồi. Anh có thể dán mã máy chủ do kỹ thuật cấp.
                 </Text>
               ) : null}
-              <Field label="Mã key đăng nhập">
+              <Field label="Mã kết nối">
                 <TextInput
-                  accessibilityLabel="Mã key đăng nhập"
+                  accessibilityLabel="Mã kết nối"
                   style={styles.input}
                   autoCapitalize="none"
                   autoCorrect={false}
                   secureTextEntry
-                  editable={!loading}
-                  value={loginKey}
+                  editable={!loading && !checking}
+                  value={connectionKey}
                   onChangeText={updateKey}
-                  placeholder="Dán mã key vào đây"
+                  placeholder="Dán mã kỹ thuật cấp vào đây"
                 />
               </Field>
               {keyError ? (
@@ -153,31 +171,36 @@ export function LoginScreen({
                   {keyError}
                 </Text>
               ) : null}
+              {keySuccess ? (
+                <Text style={styles.loginKeySuccess} accessibilityLiveRegion="polite">
+                  {keySuccess}
+                </Text>
+              ) : null}
               <View style={styles.loginKeyActions}>
                 <Pressable
                   style={styles.loginKeyPaste}
                   accessibilityRole="button"
                   accessibilityLabel="Dán mã"
-                  disabled={loading}
+                  disabled={loading || checking}
                   onPress={() => void pasteKey()}
                 >
                   <Feather name="clipboard" size={15} color="#17305D" />
                   <Text style={styles.loginRecoveryTitle}>Dán mã</Text>
                 </Pressable>
                 <Pressable
-                  style={[styles.primaryButton, styles.loginKeySubmit, loading && styles.buttonDisabled]}
+                  style={[styles.primaryButton, styles.loginKeySubmit, (loading || checking) && styles.buttonDisabled]}
                   accessibilityRole="button"
-                  accessibilityLabel="Đăng nhập bằng mã"
-                  disabled={loading}
-                  onPress={() => void loginWithKey()}
+                  accessibilityLabel="Kiểm tra và kết nối"
+                  disabled={loading || checking}
+                  onPress={() => void useConnectionKey()}
                 >
-                  <Text style={styles.primaryButtonText}>Đăng nhập bằng mã</Text>
+                  <Text style={styles.primaryButtonText}>{checking ? "Đang kiểm tra…" : "Kiểm tra và kết nối"}</Text>
                 </Pressable>
               </View>
             </View>
           ) : null}
           {onCancel ? (
-            <Pressable style={styles.loginCancelButton} disabled={loading} onPress={onCancel}>
+            <Pressable style={styles.loginCancelButton} disabled={loading || checking} onPress={onCancel}>
               <Feather name="arrow-left" size={15} color="#5B6B85" />
               <Text style={styles.loginCancelText}>Quay lại tài khoản đang dùng</Text>
             </Pressable>

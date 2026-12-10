@@ -15,7 +15,8 @@ import {
   registerUnauthorizedHandler,
 } from "./src/api";
 import { BOOT_TIMEOUT_MESSAGE, isTransientBootFailure } from "./src/bootFailure";
-import { defaultApiBaseUrl, getApiBaseUrl, setApiBaseUrl } from "./src/config";
+import { defaultApiBaseUrl, getApiBaseUrl, normalizeApiBaseUrl, setApiBaseUrl } from "./src/config";
+import { parseConnectionCode, verifyHomeAppConnection } from "./src/connectionRecovery";
 import { AppHeader, LandsoftDrawer, LandsoftView } from "./src/components/shared";
 import {
   cacheLookups,
@@ -28,6 +29,7 @@ import { QUICK_ACCOUNTS, findQuickAccount } from "./src/quickAccounts";
 import {
   SavedAccount,
   forgetAccount,
+  loadSavedAccounts,
   rememberAccount,
   sameUser,
   seedAccounts,
@@ -64,6 +66,7 @@ const SESSION_KEY = "landsoft_mobile_session";
 const CREDS_KEY = "landsoft_mobile_creds";
 const CREATE_DRAFT_KEY = "landsoft_mobile_create_draft";
 const API_BASE_URL_KEY = "landsoft_mobile_api_base_url";
+const CONNECTION_API_BASE_URL_KEY = "landsoft_mobile_confirmed_connection";
 // Co "nguoi dung tu bam Dang xuat": chan tu dang nhap lai bang tai khoan cau hinh san
 // o lan mo app ke tiep. Xoa co ngay khi dang nhap/doi tai khoan thanh cong.
 const LOGGED_OUT_KEY = "landsoft_mobile_logged_out";
@@ -159,7 +162,7 @@ const emptyFilters: PropertyFilters = {
   page_size: 50,
 };
 
-function getPreferredApiBaseUrl(storedApiBaseUrl?: string | null): string {
+function getPreferredApiBaseUrl(storedApiBaseUrl?: string | null, confirmedUrl?: string | null): string {
   // Chi ban dev moi duoc phep doi sang backend laptop tren emulator.
   if (__DEV__ && EMULATOR_API_BASE_URL && isAndroidEmulatorRuntime()) {
     if (storedApiBaseUrl?.trim()) {
@@ -167,7 +170,13 @@ function getPreferredApiBaseUrl(storedApiBaseUrl?: string | null): string {
     }
     return setApiBaseUrl(EMULATOR_API_BASE_URL);
   }
-  // Tren dien thoai that: luon dung URL production da dong trong APK.
+  if (confirmedUrl) {
+    try {
+      return setApiBaseUrl(parseConnectionCode(confirmedUrl));
+    } catch {
+      // Khong dung lai dia chi luu khong hop le.
+    }
+  }
   return setApiBaseUrl(defaultApiBaseUrl);
 }
 
@@ -191,6 +200,7 @@ export default function App() {
   const [apiBaseUrlInput, setApiBaseUrlInput] = useState(() => getPreferredApiBaseUrl());
   const [loginConnectionFailed, setLoginConnectionFailed] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [savedAccounts, setSavedAccounts] = useState<SavedAccount[]>([]);
 
   // Ket thuc phien. PHAI phan biet hai truong hop:
   //  - "manual": nguoi dung tu bam Dang xuat -> dat co de lan mo app sau hien man
@@ -268,12 +278,14 @@ export default function App() {
 
   const hydrateSession = useCallback(async () => {
     try {
-      const [storedSession, storedDraft, storedApiBaseUrl] = await Promise.all([
+      const [storedSession, storedDraft, storedApiBaseUrl, confirmedUrl] = await Promise.all([
         AsyncStorage.getItem(SESSION_KEY),
         AsyncStorage.getItem(CREATE_DRAFT_KEY),
         AsyncStorage.getItem(API_BASE_URL_KEY),
+        AsyncStorage.getItem(CONNECTION_API_BASE_URL_KEY),
       ]);
-      setApiBaseUrlInput(getPreferredApiBaseUrl(storedApiBaseUrl));
+      setApiBaseUrlInput(getPreferredApiBaseUrl(storedApiBaseUrl, confirmedUrl));
+      setSavedAccounts(await seedAccounts(QUICK_ACCOUNTS).catch(() => []));
       const [storedCreds, loggedOutFlag] = await Promise.all([
         AsyncStorage.getItem(CREDS_KEY),
         AsyncStorage.getItem(LOGGED_OUT_KEY),
@@ -317,11 +329,12 @@ export default function App() {
         // Thu tu uu tien de "mo app la vao thang":
         //   1. Tai khoan dung lan cuoi (khong bi keo ve tai khoan khac)
         //   2. Tai khoan dau tien trong cau hinh .env
-        const lastUsed = findQuickAccount(savedCreds?.username);
+        const useQuickAccounts = getApiBaseUrl() === defaultApiBaseUrl;
+        const lastUsed = useQuickAccounts ? findQuickAccount(savedCreds?.username) : undefined;
         const creds =
           savedCreds?.username && savedCreds?.password
             ? savedCreds
-            : lastUsed ?? QUICK_ACCOUNTS[0] ?? null;
+            : lastUsed ?? (useQuickAccounts ? QUICK_ACCOUNTS[0] : null);
         const username = creds?.username;
         const password = creds?.password;
         if (username && password) {
@@ -385,13 +398,14 @@ export default function App() {
   }, [booting]);
 
   const persistApiBaseUrl = useCallback(async (nextValue: string) => {
-    const normalized = setApiBaseUrl(nextValue);
-    setApiBaseUrlInput(normalized);
+    const normalized = normalizeApiBaseUrl(nextValue);
     if (normalized === defaultApiBaseUrl) {
       await AsyncStorage.removeItem(API_BASE_URL_KEY);
-      return normalized;
+    } else {
+      await AsyncStorage.setItem(API_BASE_URL_KEY, normalized);
     }
-    await AsyncStorage.setItem(API_BASE_URL_KEY, normalized);
+    setApiBaseUrl(normalized);
+    setApiBaseUrlInput(normalized);
     return normalized;
   }, []);
 
@@ -509,14 +523,8 @@ export default function App() {
   // ===== Chuyen nhanh tai khoan (menu 3 gach) =====
   // KHONG co mat khau nao trong APK. App chi nho nhung tai khoan da tung dang nhap
   // TREN MAY NAY. Doi tai khoan = dung lai phien da luu -> tuc thi, khong can go gi.
-  const [savedAccounts, setSavedAccounts] = useState<SavedAccount[]>([]);
   const [switchingAccount, setSwitchingAccount] = useState<string | null>(null);
   const [addingAccount, setAddingAccount] = useState(false);
-
-  // Nap san 2 tai khoan cau hinh -> menu 3 gach hien ca 2 ngay lan mo dau tien
-  useEffect(() => {
-    void seedAccounts(QUICK_ACCOUNTS).then(setSavedAccounts);
-  }, []);
 
   const applySession = useCallback(async (nextSession: SessionState, password?: string) => {
     await AsyncStorage.setItem(SESSION_KEY, JSON.stringify(nextSession));
@@ -647,6 +655,28 @@ export default function App() {
     }
   };
 
+  const handleConnectionCode = async (code: string) => {
+    const nextUrl = parseConnectionCode(code);
+    await verifyHomeAppConnection(nextUrl);
+    if (nextUrl !== getApiBaseUrl()) {
+      // Máy chủ mới chỉ nhận thông tin đăng nhập khi người dùng đăng nhập lại.
+      await AsyncStorage.setItem(LOGGED_OUT_KEY, "1");
+      await AsyncStorage.multiRemove([SESSION_KEY, CREDS_KEY]);
+      await clearOfflineCache();
+      if (nextUrl === defaultApiBaseUrl) {
+        await AsyncStorage.removeItem(CONNECTION_API_BASE_URL_KEY);
+      } else {
+        await AsyncStorage.setItem(CONNECTION_API_BASE_URL_KEY, nextUrl);
+      }
+      setApiBaseUrl(nextUrl);
+      setApiBaseUrlInput(nextUrl);
+      setSavedAccounts(await loadSavedAccounts());
+    }
+    setLoginConnectionFailed(false);
+    const host = nextUrl.slice("https://".length, -"/api/v1".length);
+    return `Đã kết nối ${host}. Anh có thể đăng nhập.`;
+  };
+
   const handleReloadProperties = useCallback(async () => {
     if (!session) {
       return;
@@ -759,6 +789,7 @@ export default function App() {
         onChangeApiBaseUrl={setApiBaseUrlInput}
         onUseEmulatorApiBaseUrl={() => setApiBaseUrlInput(EMULATOR_API_BASE_URL)}
         onLogin={handleLogin}
+        onConnect={session ? undefined : handleConnectionCode}
         onCancel={session ? () => setAddingAccount(false) : undefined}
       />
     );
