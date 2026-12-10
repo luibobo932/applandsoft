@@ -189,6 +189,7 @@ export default function App() {
   const [draft, setDraft] = useState<PropertyCreatePayload>(emptyDraft);
   const [savingDraft, setSavingDraft] = useState(false);
   const [apiBaseUrlInput, setApiBaseUrlInput] = useState(() => getPreferredApiBaseUrl());
+  const [loginConnectionFailed, setLoginConnectionFailed] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
 
   // Ket thuc phien. PHAI phan biet hai truong hop:
@@ -334,7 +335,9 @@ export default function App() {
           } catch (error) {
             // Chi quen tai khoan khi backend that su TU CHOI (sai mat khau).
             // Mat mang / may chu dang ngu thi giu nguyen de lan mo sau con tu vao duoc.
-            if (!isTransientBootFailure(error)) {
+            if (isTransientBootFailure(error)) {
+              setLoginConnectionFailed(true);
+            } else {
               await AsyncStorage.removeItem(CREDS_KEY);
             }
           }
@@ -631,9 +634,14 @@ export default function App() {
         { token: response.access_token, user: response.user },
         payload.password
       );
+      setLoginConnectionFailed(false);
       setAddingAccount(false);
     } catch (error) {
-      Alert.alert("Đăng nhập thất bại", normalizeApiError(error));
+      const connectionFailed = isTransientBootFailure(error);
+      setLoginConnectionFailed(connectionFailed);
+      if (!connectionFailed) {
+        Alert.alert("Đăng nhập thất bại", normalizeApiError(error));
+      }
     } finally {
       setLoginLoading(false);
     }
@@ -747,6 +755,7 @@ export default function App() {
         apiBaseUrlValue={apiBaseUrlInput}
         showApiSettings={__DEV__ && Boolean(EMULATOR_API_BASE_URL)}
         loading={loginLoading}
+        connectionFailed={loginConnectionFailed}
         onChangeApiBaseUrl={setApiBaseUrlInput}
         onUseEmulatorApiBaseUrl={() => setApiBaseUrlInput(EMULATOR_API_BASE_URL)}
         onLogin={handleLogin}

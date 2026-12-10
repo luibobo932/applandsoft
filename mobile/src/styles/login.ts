@@ -5,6 +5,9 @@ export const loginStyles = StyleSheet.create({
   loginScreen: {
     flex: 1,
     backgroundColor: "#F3F6FB",
+  },
+  loginScrollContent: {
+    flexGrow: 1,
     justifyContent: "center",
     padding: 18,
   },
@@ -43,5 +46,52 @@ export const loginStyles = StyleSheet.create({
     fontSize: 14,
     fontWeight: "600",
     color: "#5B6B85",
+  },
+  loginRecoveryToggle: {
+    minHeight: 44,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 7,
+  },
+  loginRecoveryTitle: {
+    color: "#17305D",
+    fontSize: 13,
+    fontWeight: "700",
+    flexShrink: 1,
+  },
+  loginKeyPanel: {
+    gap: 10,
+    padding: 12,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: "#DCE3EE",
+    backgroundColor: "#F3F6FB",
+  },
+  loginKeyHint: {
+    color: "#475569",
+    fontSize: 13,
+    lineHeight: 19,
+  },
+  loginKeyError: {
+    color: "#9A3412",
+    fontSize: 13,
+  },
+  loginKeyActions: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "center",
+    gap: 8,
+  },
+  loginKeyPaste: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+    paddingHorizontal: 10,
+    minHeight: 44,
+  },
+  loginKeySubmit: {
+    flexGrow: 1,
   },
 });
