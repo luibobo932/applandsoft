@@ -32,7 +32,7 @@ Mac dinh repo co the chay bang `stub gateway`, nhung file `.env` hien tai da duo
 USE_STUB_GATEWAY=false
 SQL_DRIVER=SQL Server                # local Windows hien tai
 SQL_SERVER=<server>
-SQL_PORT=1433
+SQL_PORT=14338
 SQL_DATABASE=<database>
 SQL_USERNAME=<username>
 SQL_PASSWORD=<password>
@@ -52,13 +52,12 @@ Repo da co san:
 
 - `Dockerfile`: image Python + ODBC Driver 18
 - `.dockerignore`
-- `..\render.yaml`: mau deploy len Render
+- [`render.yaml`](../render.yaml): cấu hình deploy lên Render, dùng cổng SQL `14338` của LandSoft.
 
-Health check:
+Đặt `SQL_SERVER` là tên máy chủ và `SQL_PORT` là cổng tương ứng. Có thể đối chiếu hai giá trị trong trường `ServerName` của `user.config` mà LandSoft Desktop đang sử dụng. Trên dịch vụ Render đã tạo, kiểm tra `SQL_SERVER` trong mục Environment và xác nhận Render kết nối được tới đúng máy chủ ở cổng `14338`.
 
-```text
-GET /health
-```
+- `GET /health` trả HTTP `200` khi tiến trình API đang chạy.
+- `GET /ready` trả HTTP `200` với `mode=landsoft-sql` sau khi phép kiểm tra `SELECT 1` thành công.
 
 ## Tra địa chỉ cho bot Telegram
 
