@@ -1,0 +1,30 @@
+name: Landsoft phone alerts
+on:
+  schedule:
+    - cron: '2-59/5 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+concurrency:
+  group: landsoft-phone-alerts
+  cancel-in-progress: false
+
+jobs:
+  watch:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Check monitored Landsoft activity
+        env:
+          GH_TOKEN: ${{ github.token }}
+          API_BASE_URL: ${{ secrets.REPORT_API_BASE_URL }}
+          REPORT_LOGIN_USER: ${{ secrets.REPORT_LOGIN_USER }}
+          REPORT_LOGIN_PASSWORD: ${{ secrets.REPORT_LOGIN_PASSWORD }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: python3 backend/scripts/cloud_phone_alerts.py
