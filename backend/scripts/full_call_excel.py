@@ -7,12 +7,21 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 from io import BytesIO
+from textwrap import wrap
 from urllib.parse import urlencode
 
 import telegram_call_ranking_report as report
 from openpyxl import Workbook, load_workbook
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
+
+
+COLUMN_WIDTHS = (6.5, 10, 28, 11, 16, 13.5, 14, 18, 10, 8.5, 43, 19)
+WRAPPED_COLUMNS = (3, 4, 7, 8, 11)
+CENTERED_COLUMNS = (1, 2, 4, 5, 9, 10, 12)
+REPORT_ZOOM = 95
+STAFF_SEPARATOR = " · "
+LAST_OPEN_FORMAT = "dd/mm/yyyy hh:mm"
 
 
 def retry_read(fn):
@@ -66,6 +75,41 @@ def property_size(row, detail):
     if not width and not length:
         return None
     return f"{report.fmt_num(width) or '–'} × {report.fmt_num(length) or '–'}"
+
+
+def format_sheet(ws):
+    for j, width in enumerate(COLUMN_WIDTHS, 1):
+        ws.column_dimensions[get_column_letter(j)].width = width
+    ws.sheet_view.zoomScale = REPORT_ZOOM
+
+    for number, height in ((1, 23), (2, 21)):
+        ws.row_dimensions[number].height = height
+        for cell in ws[number]:
+            cell.font = Font(name="Calibri", bold=True, color="FFFFFF", size=12 if number == 1 else 10)
+            cell.fill = PatternFill("solid", fgColor="15344B" if number == 1 else "007568")
+            cell.alignment = Alignment(vertical="center")
+
+    body_font = Font(name="Calibri", size=10)
+    for row in ws.iter_rows(min_row=3):
+        max_lines = 1
+        for cell in row:
+            col = cell.column
+            wrapped = col in WRAPPED_COLUMNS
+            cell.font = body_font
+            cell.alignment = Alignment(
+                horizontal="center" if col in CENTERED_COLUMNS else None,
+                vertical="center",
+                wrap_text=wrapped,
+            )
+            if wrapped and cell.value:
+                # Dự trù chỗ xuống dòng cho tên dài trong Excel.
+                usable_width = int(COLUMN_WIDTHS[col - 1] * 0.84)
+                lines = sum(
+                    len(wrap(line, width=usable_width, break_on_hyphens=False)) or 1
+                    for line in str(cell.value).splitlines()
+                )
+                max_lines = max(max_lines, lines)
+        ws.row_dimensions[row[0].row].height = min(409, max(16, 4 + 13 * max_lines))
 
 
 def build(sessions, get):
@@ -126,23 +170,15 @@ def build(sessions, get):
                     d.get("contact_phone") or r.get("owner_phone") or "Chưa có",
                     r["call_count"],
                     r["staff_count"],
-                    "\n".join(r["employee_names"]),
+                    STAFF_SEPARATOR.join(r["employee_names"]),
                     r["last"],
                 ]
             )
             for col in "CDEGHK":
                 ws[f"{col}{i + 2}"].data_type = "s"
             ws[f"H{i + 2}"].number_format = "@"
-            ws[f"K{i + 2}"].alignment = Alignment(vertical="center", wrap_text=True)
-            ws.row_dimensions[i + 2].height = 15 * max(1, r["staff_count"])
-            ws[f"L{i + 2}"].number_format = "dd/mm/yyyy hh:mm:ss"
-        for j, w in enumerate([9, 14, 44, 21, 21, 19, 32, 24, 14, 12, 37, 26], 1):
-            ws.column_dimensions[get_column_letter(j)].width = w
-        for n in (1, 2):
-            ws.row_dimensions[n].height = 25
-            for c in ws[n]:
-                c.font = Font(bold=True, color="FFFFFF", size=12 if n == 1 else 11)
-                c.fill = PatternFill("solid", fgColor="15344B" if n == 1 else "007568")
+            ws[f"L{i + 2}"].number_format = LAST_OPEN_FORMAT
+        format_sheet(ws)
         ws.freeze_panes = "C3"
         ws.auto_filter.ref = f"A2:L{ws.max_row}"
     buf = BytesIO()
