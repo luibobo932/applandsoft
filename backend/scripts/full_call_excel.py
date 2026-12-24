@@ -11,7 +11,7 @@ from urllib.parse import urlencode
 
 import telegram_call_ranking_report as report
 from openpyxl import Workbook, load_workbook
-from openpyxl.styles import Font, PatternFill
+from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 
 
@@ -39,18 +39,33 @@ def collect(end, get):
             if not start <= when < end:
                 continue
             key = log["landsoft_id"]
-            r = rows.setdefault(key, dict(log, staff=set(), calls=set(), last=when))
-            r["staff"].add(log["employee_id"])
+            r = rows.setdefault(key, dict(log, staff={}, calls=set(), last=when))
+            employee_id = log["employee_id"]
+            employee_name = (log.get("employee_name") or "").strip()
+            # Gộp theo mã nhân viên để một người mở nhiều lần chỉ hiện một tên.
+            if employee_name or employee_id not in r["staff"]:
+                r["staff"][employee_id] = (
+                    employee_name or (log.get("employee_code") or "").strip() or f"NV {employee_id}"
+                )
             r["calls"].add(log["log_id"])
             r["last"] = max(r["last"], when)
     for r in rows.values():
         r["call_count"] = len(r.pop("calls"))
-        r["staff_count"] = len(r.pop("staff"))
+        r["employee_names"] = sorted(r.pop("staff").values(), key=str.casefold)
+        r["staff_count"] = len(r["employee_names"])
     return sorted(
         rows.values(),
         key=lambda r: (r["call_count"], r["staff_count"], r["last"]),
         reverse=True,
     )
+
+
+def property_size(row, detail):
+    width = row.get("width") or detail.get("width")
+    length = row.get("length") or detail.get("length")
+    if not width and not length:
+        return None
+    return f"{report.fmt_num(width) or '–'} × {report.fmt_num(length) or '–'}"
 
 
 def build(sessions, get):
@@ -62,7 +77,7 @@ def build(sessions, get):
             if d.get("landsoft_id") == key:
                 return {
                     k: d.get(k)
-                    for k in ("owner_name", "contact_phone", "price", "area")
+                    for k in ("owner_name", "contact_phone", "price", "width", "length")
                 }
         except (ValueError, OSError):
             pass
@@ -79,7 +94,7 @@ def build(sessions, get):
         caption = f"{start:%d/%m %H:%M} – {end:%d/%m %H:%M} · {len(rows)} căn · {total} lượt mở"
         summaries.append(caption)
         ws = wb.create_sheet(end.strftime("%d-%m-%Y %Hh%M"))
-        ws.merge_cells("A1:K1")
+        ws.merge_cells("A1:L1")
         ws["A1"] = "LANDSOFT   |   " + caption + "   ·   Giờ Việt Nam"
         ws.append(
             [
@@ -87,12 +102,13 @@ def build(sessions, get):
                 "Mã căn",
                 "Địa chỉ",
                 "Quận",
-                "Diện tích (m²)",
+                "Ngang × Dài (m)",
                 "Giá (tỷ đồng)",
                 "Tên chủ",
                 "Số điện thoại",
                 "Lượt mở",
                 "Số NV",
+                "Nhân viên mở số",
                 "Mở gần nhất",
             ]
         )
@@ -104,20 +120,23 @@ def build(sessions, get):
                     r["landsoft_id"],
                     r.get("address"),
                     r.get("district_name"),
-                    r.get("area") or d.get("area"),
+                    property_size(r, d),
                     r.get("price") or (d.get("price") or 0) / 1e9 or None,
                     d.get("owner_name") or "Chưa có",
                     d.get("contact_phone") or r.get("owner_phone") or "Chưa có",
                     r["call_count"],
                     r["staff_count"],
+                    "\n".join(r["employee_names"]),
                     r["last"],
                 ]
             )
-            for col in "CDGH":
+            for col in "CDEGHK":
                 ws[f"{col}{i + 2}"].data_type = "s"
             ws[f"H{i + 2}"].number_format = "@"
-            ws[f"K{i + 2}"].number_format = "dd/mm/yyyy hh:mm:ss"
-        for j, w in enumerate([9, 14, 44, 21, 21, 19, 32, 24, 14, 12, 26], 1):
+            ws[f"K{i + 2}"].alignment = Alignment(vertical="center", wrap_text=True)
+            ws.row_dimensions[i + 2].height = 15 * max(1, r["staff_count"])
+            ws[f"L{i + 2}"].number_format = "dd/mm/yyyy hh:mm:ss"
+        for j, w in enumerate([9, 14, 44, 21, 21, 19, 32, 24, 14, 12, 37, 26], 1):
             ws.column_dimensions[get_column_letter(j)].width = w
         for n in (1, 2):
             ws.row_dimensions[n].height = 25
@@ -125,7 +144,7 @@ def build(sessions, get):
                 c.font = Font(bold=True, color="FFFFFF", size=12 if n == 1 else 11)
                 c.fill = PatternFill("solid", fgColor="15344B" if n == 1 else "007568")
         ws.freeze_panes = "C3"
-        ws.auto_filter.ref = f"A2:K{ws.max_row}"
+        ws.auto_filter.ref = f"A2:L{ws.max_row}"
     buf = BytesIO()
     wb.save(buf)
     check = load_workbook(BytesIO(buf.getvalue()))
